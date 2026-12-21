@@ -403,6 +403,47 @@ class TestFrostschutz(Basis):
         self.rech.bewerte(r)
         self.assertEqual(self.u.fahrten, [("r1", 100)])
 
+    def test_button_heute_aus(self) -> None:
+        self.u.frost = True
+        r = self.neu(0)
+        self.u.zeit = dt(9, 0)
+        self.rech.bewerte(r)
+        self.assertEqual(self.u.fahrten, [("r1", 10)])
+        self.u.zeit = dt(9, 10)
+        self.assertTrue(self.rech.frost_freigeben(r))
+        self.assertEqual(self.u.fahrten[-1], ("r1", 100))
+        self.assertFalse(self.rech.frost_greift(r))
+        self.assertIsNone(r.s["sperre_bis"], "keine Handsperre")
+        self.assertIn("Frostschutz heute aus", r.grund)
+
+    def test_button_vor_morgenfahrt(self) -> None:
+        """Vor der Morgenfahrt nur freigeben, die Fahrt kommt später voll."""
+        self.u.frost = True
+        r = self.neu(0)
+        self.u.zeit = dt(6, 0)
+        self.assertFalse(self.rech.frost_freigeben(r))
+        self.assertEqual(self.u.fahrten, [])
+        self.u.zeit = dt(9, 0)
+        self.rech.bewerte(r)
+        self.assertEqual(self.u.fahrten, [("r1", 100)])
+
+    def test_button_laesst_handposition(self) -> None:
+        self.u.frost = True
+        r = self.neu(0)
+        self.u.zeit = dt(9, 0)
+        self.rech.bewerte(r)
+        self.u.zeit = dt(9, 5)
+        self.hand(r, 50)
+        self.assertFalse(self.rech.frost_freigeben(r))
+        self.assertEqual(self.u.positionen["r1"], 50)
+
+    def test_button_ohne_frostschutz_faehrt_nicht(self) -> None:
+        self.u.frost = True
+        r = self.neu(0, frostschutz=False, s={"letzte_hoch": dt(7, 40).isoformat()})
+        self.u.zeit = dt(9, 0)
+        self.assertFalse(self.rech.frost_freigeben(r))
+        self.assertEqual(self.u.fahrten, [])
+
     def test_schliessen_unbegrenzt(self) -> None:
         self.u.frost = True
         r = self.neu(100, s={"letzte_hoch": dt(7, 40).isoformat()})

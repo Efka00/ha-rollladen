@@ -4,7 +4,7 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/) zur Ste
 
 Die Integration fährt die Rollläden selbst: morgens hoch und abends runter nach Uhrzeit, Helligkeit oder Sonnenstand. Sie beschattet bei Sonne, folgt dem Fenstergriff, schützt Türen vor dem Aussperren, erkennt Handbetrieb, bedient die Wandtaster und passt bei Frost auf. Alles wird in der Oberfläche von Home Assistant eingerichtet. Es sind keine Helfer, Automationen oder YAML nötig.
 
-> **Stand:** Version 0.1.7, erste Fassung. Die Logik ist ein Port der AppDaemon-App „ASC“ (v0.27) und mit Tests abgesichert, im Alltag aber noch nicht erprobt. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.1.8, erste Fassung. Die Logik ist ein Port der AppDaemon-App „ASC“ (v0.27) und mit Tests abgesichert, im Alltag aber noch nicht erprobt. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -137,7 +137,7 @@ Neue Rollläden starten mit **Automatik aus**.
 | Frostschutz | Schalter | Frostschutz global an/aus. |
 | Helligkeit hoch ab / runter unter | Zahl | Lux-Schwellen für den Fahrmodus Helligkeit (Standard 700 / 600 lx). |
 | Frostschutz unter | Zahl | Temperaturschwelle (Standard 1,5 °C). |
-| Frostschutz aktiv | Binärsensor | Schalter an, kalt und nass. Attribut `status` sagt im Klartext, warum er greift oder nicht, z. B. „Nicht aktiv: 4,9 °C, kalt erst unter 1,5 °C“ oder „Aktiv: -1,0 °C unter 1,5 °C, Niederschlag zuletzt 05:00“. Weitere Attribute: kalt, nass, Grund, letzter Niederschlag. |
+| Frostschutz aktiv | Binärsensor | Schalter an, kalt und nass. Attribut `status` sagt im Klartext, warum er greift oder nicht, z. B. „Nicht aktiv: 4,9 °C, kalt erst unter 1,5 °C“ oder „Aktiv: -1,0 °C unter 1,5 °C, Niederschlag zuletzt 05:00“. Weitere Attribute: kalt, nass, Grund, letzter Niederschlag, `heute_aus` (per Button für heute aufgehoben). |
 
 **Je Rollladen**
 
@@ -210,7 +210,7 @@ Der Frostschutz greift, wenn der Schalter an ist und es **kalt und nass** ist:
 - **Kalt:** Außentemperatur unter „Frostschutz unter“, aus erst 1 K darüber.
 - **Nass:** in den letzten 24 h Niederschlag (Sensor oder Wetter), oder über 0 °C feucht (Luftfeuchte ab 90 %). Ohne Nässequelle zählt nur die Temperatur. Fällt der Niederschlagssensor aus, gilt es als nass.
 
-Dann öffnet die Automatik höchstens bis zur Frostposition (10 %), bei der Morgenfahrt, beim Griff und bei der Rückfahrt nach der Sperre. Schließen bleibt unbegrenzt. Je Rollladen und Tag kommt eine Push-Nachricht. Jede Handfahrt gibt den Rollladen bis Tagesende frei. Die Tür-Sicherung hat Vorrang. Den Notbetrieb der Rollladenmodule fasst die Integration nicht an.
+Dann öffnet die Automatik höchstens bis zur Frostposition (10 %), bei der Morgenfahrt, beim Griff und bei der Rückfahrt nach der Sperre. Schließen bleibt unbegrenzt. Je Rollladen und Tag kommt eine Push-Nachricht (eine neue ersetzt die alte vom selben Tag). Jede Handfahrt gibt den Rollladen bis Tagesende frei. Der Button **Frostschutz heute aus** in der Nachricht (nur Companion-App) gibt alle Rollläden bis Tagesende frei: Wer in der Auf-Phase noch auf der Frostposition steht, fährt sofort auf seine Sollposition, ohne Handsperre. Weiter von Hand geöffnete bleiben, wo sie sind. Die Bestätigung ersetzt die Nachricht. Die Tür-Sicherung hat Vorrang. Den Notbetrieb der Rollladenmodule fasst die Integration nicht an.
 
 ---
 
@@ -279,6 +279,7 @@ python3 -m unittest discover -s tests -v
 
 ## Versionen
 
+- **0.1.8** (21.12.2026): Frost-Nachricht mit Button „Frostschutz heute aus“: gibt alle Rollläden bis Tagesende frei, auf Frostposition begrenzte fahren sofort auf ihre Sollposition. Nachrichten ersetzen sich (Tag `rollladen_frost`). Binärsensor Frostschutz aktiv mit Attribut `heute_aus`.
 - **0.1.7** (27.11.2026): Geräte werden über `async_get_device_by_identifier` gesucht. Damit ist die HA-Warnung zu `async_get_device` weg (ab HA 2027.8 wäre das ein Fehler).
 - **0.1.6** (25.11.2026): Handbetrieb wird erst nach Fahrtende ausgewertet (3 s Stillstand). Eine Handfahrt ergibt einen Status-Eintrag statt etwa 18. Frostschutz aktiv hat ein Attribut `status` mit Klartext-Begründung. Die Auswahl „Anwesenheit hoch/runter“ heißt jetzt „Modus hoch/runter“ (bestehende Entity-IDs bleiben).
 - **0.1.5** (20.11.2026): Diagnose-Sensor heißt „Position“ und zeigt die Position des Covers in %. Das Cover steht im Attribut `cover`.

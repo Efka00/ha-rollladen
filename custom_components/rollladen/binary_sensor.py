@@ -49,6 +49,7 @@ class FrostAktiv(AnlageEntity, BinarySensorEntity):
             "grund": f.get("grund"),
             "letzter_niederschlag": f.get("letzter_niederschlag"),
             "letzte_feuchte": f.get("letzte_feuchte"),
+            "heute_aus": self.anlage.frost_heute_aufgehoben(),
         }
 
 

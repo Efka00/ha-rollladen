@@ -31,7 +31,8 @@ Beschattung (nur Auf-Phase): Sonne im Azimut, hoch genug, warm, hell.
   Hysterese über zwei Lux-Schwellen und Mindestabstand.
 Frostschutz: Ist er aktiv, öffnet die Automatik höchstens bis zur
   Frostposition und wartet auf einen Handbefehl. Jede Handfahrt gibt den
-  Rollladen bis zum Tagesende frei. Die Tür-Sicherung hat Vorrang.
+  Rollladen bis zum Tagesende frei, der Button „Frostschutz heute aus“ in
+  der Push-Nachricht alle. Die Tür-Sicherung hat Vorrang.
 """
 
 from __future__ import annotations
@@ -734,6 +735,21 @@ class Rechner:
         r.s["soll_pos"] = pos
         r.s["grund"] = f"Handbetrieb {pos} % – Sperre {r.sperre_min} min"
         self.u.log(r, r.s["grund"])
+
+    def frost_freigeben(self, r: Rollladen) -> bool:
+        """Frostschutz für heute aufheben (Button in der Push-Nachricht).
+
+        Gibt den Rollladen wie eine Handfahrt bis Tagesende frei, aber ohne
+        Sperre. Steht er in der Auf-Phase noch auf der Frostposition (oder
+        darunter), fährt er gleich auf seine Sollposition. True = fährt."""
+        r.s["frost_frei"] = self.u.jetzt().date().isoformat()
+        if not r.frostschutz or not self.aktiv(r) or self.phase(r) != AUF:
+            return False
+        cur = self.u.position(r)
+        if cur is not None and cur > self.g.frost_pos:
+            return False          # schon weiter offen (z. B. von Hand)
+        ziel = self.soll(r)
+        return self.bewege(r, ziel, f"Frostschutz heute aus → {ziel} %")
 
     def sperre_pruefen(self, r: Rollladen) -> None:
         """Nach Ablauf der Sperre auf die gewollte Position zurückfahren."""

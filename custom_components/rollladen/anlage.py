@@ -110,6 +110,10 @@ SPEICHER_VERSION = 1
 UNGUELTIG = (None, STATE_UNAVAILABLE, STATE_UNKNOWN, "")
 DIENST_TIMEOUT = 15
 ISSUE_FEHLEND = "fehlende_entities"
+# Push-Button der Companion-App (actionable notification).
+PUSH_EVENT = "mobile_app_notification_action"
+PUSH_FROST_AUS = "ROLLLADEN_FROST_HEUTE_AUS"
+PUSH_TAG_FROST = "rollladen_frost"
 
 
 def _liste(wert: Any) -> list[str]:
@@ -264,6 +268,8 @@ class Anlage:
                 self.hass, list(taster), self._on_taster))
         self._abmelden.append(self.hass.bus.async_listen(
             er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry))
+        self._abmelden.append(self.hass.bus.async_listen(
+            PUSH_EVENT, self._on_push_aktion))
         self._abmelden.append(async_at_started(self.hass, self._on_ha_gestartet))
 
     async def async_stop(self) -> None:
@@ -463,32 +469,76 @@ class Anlage:
         """Eine Push-Nachricht je Rollladen und Tag, gesammelt."""
         if not self._frost_neu:
             return
+        g = self._frost_gemeldet()
+        neu = [n for n in self._frost_neu if n not in g["namen"]]
+        self._frost_neu.clear()
+        if not neu:
+            return
+        g["namen"] = [*g["namen"], *neu]
+        # Gleicher Tag: die neue Nachricht ersetzt die alte, daher alle Namen.
+        text = (f"Frostschutz aktiv: {', '.join(g['namen'])} nur auf "
+                f"{self.rechner.g.frost_pos} % geöffnet. Ganz öffnen per "
+                "Button, Taster oder Dashboard.")
+        _LOGGER.info("%s", text)
+        self._push(text, tag=PUSH_TAG_FROST, aktionen=[
+            {"action": PUSH_FROST_AUS, "title": "Frostschutz heute aus"}])
+
+    def _frost_gemeldet(self) -> dict[str, Any]:
+        """Tagesmerker der Frostmeldungen, am neuen Tag geleert."""
         heute = dt_util.now().date().isoformat()
         g = self.daten["frost_gemeldet"]
         if g.get("datum") != heute:
             g.clear()
             g["datum"] = heute
             g["namen"] = []
-        neu = [n for n in self._frost_neu if n not in g["namen"]]
-        self._frost_neu.clear()
-        if not neu:
-            return
-        g["namen"] = [*g["namen"], *neu]
-        text = (f"Frostschutz aktiv: {', '.join(neu)} nur auf "
-                f"{self.rechner.g.frost_pos} % geöffnet. Ganz öffnen per "
-                "Taster oder Dashboard.")
-        _LOGGER.info("%s", text)
-        self._push(text)
+        return g
 
-    def _push(self, text: str) -> None:
+    @callback
+    def _on_push_aktion(self, event: Event) -> None:
+        if event.data.get("action") == PUSH_FROST_AUS:
+            self.frost_heute_aus()
+
+    @callback
+    def frost_heute_aus(self) -> None:
+        """Button „Frostschutz heute aus“: alle Rollläden bis Tagesende
+        freigeben, begrenzte fahren gleich auf ihre Sollposition."""
+        if not self.gestartet:
+            return
+        self._frost_gemeldet()["aus"] = True
+        gefahren = [r.name for r in self.sortiert()
+                    if self.rechner.frost_freigeben(r)]
+        for r in self.sortiert():
+            if r.frostschutz and r.name not in gefahren:
+                self._protokoll(r, "Frostschutz heute aus (Push-Button)")
+        text = ("Frostschutz heute aus: " + ", ".join(gefahren) + " öffnen."
+                if gefahren else
+                "Frostschutz heute aus. Kein Rollladen muss nachfahren.")
+        _LOGGER.info("%s", text)
+        self._push(text, tag=PUSH_TAG_FROST)
+        self._abschluss()
+
+    def frost_heute_aufgehoben(self) -> bool:
+        return bool(self._frost_gemeldet().get("aus"))
+
+    def _push(self, text: str, *, tag: str | None = None,
+              aktionen: list[dict[str, str]] | None = None) -> None:
         roh = self.opt.get(CONF_NOTIFY) or []
         for dienst in [roh] if isinstance(roh, str) else roh:
             dienst = str(dienst).strip().replace("/", ".")
             if "." not in dienst:
                 continue
             domain, service = dienst.split(".", 1)
-            self.hass.async_create_task(self._dienst(
-                domain, service, {"title": "Rollladen", "message": text}))
+            daten: dict[str, Any] = {"title": "Rollladen", "message": text}
+            # tag/actions versteht nur die Companion-App.
+            if service.startswith("mobile_app_"):
+                extra: dict[str, Any] = {}
+                if tag:
+                    extra["tag"] = tag
+                if aktionen:
+                    extra["actions"] = aktionen
+                if extra:
+                    daten["data"] = extra
+            self.hass.async_create_task(self._dienst(domain, service, daten))
 
     # ------------------------------------------------------------------
     #  Bedienung über die Entities
