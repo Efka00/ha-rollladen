@@ -1,17 +1,24 @@
 name: Release
 
-# Legt bei jedem gepushten Tag vX.Y.Z automatisch das GitHub-Release an,
-# damit der Marketplace (HACS) das Update anzeigt. Releases lassen sich aus
-# Claude-Chat-Sitzungen nicht direkt anlegen, ein Tag-Push geht aber.
+# Legt das GitHub-Release (mit Tag vX.Y.Z) automatisch an, sobald auf main
+# eine Version in manifest.json steht, für die es noch kein Release gibt.
+# Dann zeigt der Marketplace (HACS) das Update an.
+# Hintergrund: Aus Claude-Chat-Sitzungen lassen sich weder Releases anlegen
+# noch Tags pushen, ein normaler Push auf main geht aber.
 # Der Release-Text kommt aus dem Eintrag „- **X.Y.Z** (...)“ unter
 # „Versionen“ im README.
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -19,21 +26,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Version lesen, vorhandenes Release prüfen
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(python3 -c "import json; print(json.load(open('custom_components/rollladen/manifest.json'))['version'])")
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            echo "Release v$ver gibt es schon – nichts zu tun."
+            echo "neu=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "neu=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.v.outputs.neu == 'true'
         with:
           python-version: "3.13"
 
       - name: Tests
+        if: steps.v.outputs.neu == 'true'
         run: python -m unittest discover -s tests -v
 
-      - name: Version prüfen, Text aus dem README holen
+      - name: Release-Text aus dem README holen
+        if: steps.v.outputs.neu == 'true'
         run: |
-          ver="${GITHUB_REF_NAME#v}"
-          man=$(python -c "import json; print(json.load(open('custom_components/rollladen/manifest.json'))['version'])")
-          if [ "$ver" != "$man" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu manifest.json ($man)"
-            exit 1
-          fi
+          ver="${{ steps.v.outputs.ver }}"
           grep -m1 -F -- "- **$ver** (" README.md \
             | sed -E 's/^- \*\*[^*]+\*\* \([^)]*\): //' > notes.md
           if [ ! -s notes.md ]; then
@@ -43,12 +62,10 @@ jobs:
           cat notes.md
 
       - name: Release anlegen
+        if: steps.v.outputs.neu == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME gibt es schon."
-          else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-              --notes-file notes.md --verify-tag
-          fi
+          ver="${{ steps.v.outputs.ver }}"
+          gh release create "v$ver" --title "v$ver" \
+            --target "$GITHUB_SHA" --notes-file notes.md

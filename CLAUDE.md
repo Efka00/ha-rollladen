@@ -30,10 +30,11 @@ Für einen Probelauf mit HA-Imports reicht `pip install --break-system-packages 
    Text wird zum Release-Text.
 4. Commit auf `main`, Nachricht `X.Y.Z: Kurzbeschreibung`, mit
    `Co-Authored-By`-Zeile. Erst pushen, wenn Martin zugestimmt hat.
-5. Tag pushen: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-   Der Workflow `.github/workflows/release.yml` prüft Tests und Version und
-   legt das Release an. Releases direkt über die API anzulegen ist aus
-   Chat-Sitzungen gesperrt (HTTP 403) – deshalb der Umweg über den Tag.
+5. Nach dem Push auf `main` legt `.github/workflows/release.yml` Tag und
+   Release `vX.Y.Z` selbst an (nur wenn es die Version noch nicht gibt; vorher
+   laufen die Tests). Keinen Tag pushen und kein Release per API anlegen: beides
+   ist aus Chat-Sitzungen gesperrt (Tag-Push bricht ab, Release-API HTTP 403).
+   Reine Doku-/Workflow-Commits ohne neue Version erzeugen kein Release.
 6. Prüfen: `gh api repos/Efka00/ha-rollladen/releases --jq '.[0].tag_name'`
    (nur REST, GraphQL ist gesperrt) und die Check-Runs des Commits.
 7. Martin installiert das Update im Marketplace und startet HA neu. Vorher macht
