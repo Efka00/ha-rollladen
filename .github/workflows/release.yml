@@ -1,0 +1,54 @@
+name: Release
+
+# Legt bei jedem gepushten Tag vX.Y.Z automatisch das GitHub-Release an,
+# damit der Marketplace (HACS) das Update anzeigt. Releases lassen sich aus
+# Claude-Chat-Sitzungen nicht direkt anlegen, ein Tag-Push geht aber.
+# Der Release-Text kommt aus dem Eintrag „- **X.Y.Z** (...)“ unter
+# „Versionen“ im README.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Version prüfen, Text aus dem README holen
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          man=$(python -c "import json; print(json.load(open('custom_components/rollladen/manifest.json'))['version'])")
+          if [ "$ver" != "$man" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu manifest.json ($man)"
+            exit 1
+          fi
+          grep -m1 -F -- "- **$ver** (" README.md \
+            | sed -E 's/^- \*\*[^*]+\*\* \([^)]*\): //' > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::Kein Eintrag für $ver unter „Versionen“ im README"
+            exit 1
+          fi
+          cat notes.md
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME gibt es schon."
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+              --notes-file notes.md --verify-tag
+          fi
